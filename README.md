@@ -31,6 +31,19 @@ After exiting the Mars Gaming app, run the 15-second color test.
 
 If the dashboard opens to a blank panel or Welcome screen, `dashboard --warmup-seconds 12` shows the color bars first and switches to the dashboard over the same USB connection. This is the sequence that displayed both images on the test unit.
 
+## Standalone executable and sign-in startup
+
+Build the 64-bit Windows executable from PowerShell in this directory.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --onefile --windowed --name MarsLCD --specpath build windows_launcher.py
+```
+
+Run `dist\MarsLCD.exe` to show the dashboard after a 12-second color-bar warmup. The executable bundles Python and its dependencies and uses the installed display driver. Logs are written to `%LOCALAPPDATA%\MarsLCD\mars-lcd.log`.
+
+For startup, move or copy the executable to a stable location and put a shortcut to it in your Windows Startup folder (`shell:startup`). Disable the vendor app's automatic launch so the replacement can open the panel at sign-in. On the test PC, the vendor's sign-in task is named `MARS GAMINGPowerBoot`. To switch back, disable the Mars LCD startup entry, end `MarsLCD.exe` from Task Manager, and enable the vendor's startup setting. [Microsoft's Startup folder instructions](https://support.microsoft.com/en-us/windows/configure-startup-applications-in-windows-115a420a-0bff-4a6f-90e0-1934c844e473)
+
 ## Reliability investigation
 
 On December 21, 2026, the installed vendor app (`1.0.0.47`) repeatedly logged `List<T>.Add` index errors in `CpuIDData.GetInfo`, collection-modified exceptions in `DisplayInfo.SetValue`, and a null reference in `GetGPUData` during default theme loading. While the panel was dark with the vendor app running, a read-only probe reported an active link and disabled screen output. The vendor SDK also logged USB I/O failures and device recovery attempts on earlier dates. On December 13 at 08:20:15 local time, Windows recorded a wake, followed by a USB error at 08:20:24 and the SDK removing the display at 08:20:25. The cause of the flicker in the dashboard test remains open.

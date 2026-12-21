@@ -2,7 +2,7 @@
 
 import argparse
 import ctypes
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from functools import partial
 import logging
 from pathlib import Path
@@ -132,6 +132,24 @@ def ensure_vendor_closed():
         raise UnsupportedDisplay("Exit MARS GAMING from the Windows system tray before sending frames")
 
 
+@contextmanager
+def controller_session():
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.CreateMutexW(None, False, r"Local\MarsLCDController")
+    status = ctypes.get_last_error()
+    if not handle:
+        raise ctypes.WinError(status)
+    try:
+        if status == 183:  # ERROR_ALREADY_EXISTS
+            raise UnsupportedDisplay("Mars LCD is already running in this Windows session")
+        yield
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def stream(video, render, *, seconds, warmup_seconds=0):
     deadline = None if seconds is None else monotonic() + seconds
     frames_sent = 0
@@ -218,7 +236,8 @@ def main(argv=None):
             else:
                 frame = diagnostic_frame() if args.command == "test" else load_image(args.path)
                 render = lambda: frame
-            stream(UsbVideo(), render, seconds=args.seconds, warmup_seconds=getattr(args, "warmup_seconds", 0))
+            with controller_session():
+                stream(UsbVideo(), render, seconds=args.seconds, warmup_seconds=getattr(args, "warmup_seconds", 0))
     except KeyboardInterrupt:
         return 130
     except (OSError, UnsupportedDisplay, subprocess.CalledProcessError) as error:
