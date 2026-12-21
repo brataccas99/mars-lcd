@@ -21,11 +21,13 @@ py -3 -m venv .venv
 
 Choose a source in the desktop controls.
 
-- **Dashboard** shows your choice of CPU load, memory, NVIDIA GPU load and temperature, system drive usage, network throughput, clock, and uptime. Choose a preset, a custom color, or an image wallpaper. Open **Customize** for an optional heading, columns, card size, spacing, text size, card order, wider cards, and accent color. By default the heading is blank and the cards fill the screen.
+- **Dashboard** shows your choice of CPU load and temperature, memory, NVIDIA GPU load and temperature, system drive usage, network throughput, clock, and uptime. Choose a preset, a custom color, or an image wallpaper. Drag cards in the live preview to reorder them. Open **Customize** for an optional heading, columns, card size, spacing, text size, keyboard-accessible move buttons, wider cards, and accent color. By default the heading is blank and the cards fill the screen.
 - **Image** opens local photos and graphics. **Fill** crops the edges to cover the screen. **Fit** keeps the whole image visible.
 - **Video** opens local videos and animated GIFs. Use Play/Pause, Restart, the timeline, and Loop. Playback is silent. The direct USB output is limited to 8 frames per second to leave room for the panel's frame transfer.
 
 Rotation applies to every source. Mars LCD saves your selection locally in `%LOCALAPPDATA%\MarsLCD\settings.json`. Closing the controls leaves the display running. Reopen the controls from the tray or by launching Mars LCD again. Use **Exit Mars LCD** in its tray menu to stop it.
+
+**CPU temperature** reads package or die temperature from a running Libre Hardware Monitor at `http://localhost:8085/data.json`. Configure its web server for local access. Mars LCD reads this endpoint over loopback and shows the sensor as unavailable when the feed has no CPU package reading. [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
 
 For a direct USB diagnostic from PowerShell, exit both desktop controllers and run the 15-second color test.
 

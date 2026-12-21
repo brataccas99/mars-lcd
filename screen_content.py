@@ -15,6 +15,8 @@ from time import monotonic, time
 import psutil
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
 
+from hardware_sensors import read_cpu_temperature
+
 
 MODES = ("Dashboard", "Image", "Video")
 FITS = ("Fill", "Fit")
@@ -29,7 +31,7 @@ BACKGROUNDS = {
     "Graphite": ("#343945", "#161a22"),
 }
 CARD_LABELS = {
-    "cpu": "CPU load", "memory": "Memory", "gpu": "GPU load", "gpu_temp": "GPU temperature",
+    "cpu": "CPU load", "memory": "Memory", "cpu_temp": "CPU temperature", "gpu": "GPU load", "gpu_temp": "GPU temperature",
     "storage": "System drive", "network": "Network", "clock": "Clock", "uptime": "Uptime",
 }
 
@@ -178,16 +180,19 @@ class SystemReadings:
         up = max(0, stats.bytes_sent - old.bytes_sent) / seconds
         return Reading(rate_label(down), f"↓ download   ↑ {rate_label(up)}")
 
-    def sample(self):
+    def sample(self, *, cpu_temperature=False):
         memory = psutil.virtual_memory()
         disk = psutil.disk_usage(self.drive)
         gpu, gpu_temp = self.graphics()
+        cpu_temp = read_cpu_temperature() if cpu_temperature else None
         uptime_minutes = max(0, int((time() - psutil.boot_time()) / 60))
         days, hours = divmod(uptime_minutes // 60, 24)
         uptime = f"{days}d {hours}h" if days else f"{hours}h {uptime_minutes % 60:02d}m"
         now = datetime.now()
         return {
             "cpu": percent(psutil.cpu_percent(), "Processor"),
+            "cpu_temp": Reading(f"{cpu_temp:.0f}°C", "CPU package") if cpu_temp is not None
+            else Reading(detail="Local sensor source needed"),
             "memory": percent(memory.percent, f"{memory.used / 2**30:.1f} of {memory.total / 2**30:.1f} GiB"),
             "gpu": gpu, "gpu_temp": gpu_temp,
             "storage": percent(disk.percent, f"{disk.free / 2**30:.0f} GiB free"),
@@ -197,8 +202,9 @@ class SystemReadings:
 
 
 class MetricsSampler:
-    def __init__(self):
+    def __init__(self, *, cpu_temperature=False):
         self.latest = {}
+        self.cpu_temperature = cpu_temperature
         self._stop = Event()
         self._thread = Thread(target=self._sample, name="System metrics", daemon=True)
         self._thread.start()
@@ -207,7 +213,7 @@ class MetricsSampler:
         reader = SystemReadings()
         while not self._stop.is_set():
             try:
-                self.latest = reader.sample()
+                self.latest = reader.sample(cpu_temperature=self.cpu_temperature)
             except (OSError, psutil.Error):
                 logging.warning("Windows metrics are temporarily unavailable")
             self._stop.wait(2)
@@ -244,6 +250,28 @@ def card_grid(cards, columns, wide_cards):
         column += span
 
 
+def move_card(cards, source, target):
+    if source == target or source not in cards or target not in cards:
+        return cards
+    index = cards.index(target)
+    ordered = list(cards)
+    ordered.remove(source)
+    ordered.insert(index, source)
+    return tuple(ordered)
+
+
+def orient_box(bounds, size, rotation):
+    left, top, right, bottom = bounds
+    width, height = size
+    if rotation == 90:
+        return height - bottom, left, height - top, right
+    if rotation == 180:
+        return width - right, height - bottom, width - left, height - top
+    if rotation == 270:
+        return top, width - right, bottom, width - left
+    return bounds
+
+
 def fitted_text(draw, text, size, maximum, *, bold=False):
     for candidate in range(size, 7, -1):
         face = font(candidate, bold)
@@ -255,23 +283,14 @@ def fitted_text(draw, text, size, maximum, *, bold=False):
     return text + "…" if text else "", face
 
 
-def dashboard_image(size, settings, readings, wallpaper=None):
-    image = background_image(size, settings, wallpaper)
-    draw = ImageDraw.Draw(image, "RGBA")
+def dashboard_boxes(size, settings):
+    if not settings.cards:
+        return {}
     width, height = size
     scale = min(width, height) / 360
     margin = max(8, round(17 * scale))
     gap = max(4, round(CARD_GAPS[settings.card_gap] * scale))
-    top = margin
-    if settings.heading.strip():
-        heading = max(14, round(28 * scale))
-        start = margin + 11 * scale
-        text, face = fitted_text(draw, settings.heading.strip(), heading, width - margin - start, bold=True)
-        draw.rectangle((margin, margin, margin + 3 * scale, margin + face.size), fill=settings.accent)
-        draw.text((start, margin), text, font=face, fill="#f6f7fa")
-        top = margin * 2 + face.size
-    if not settings.cards:
-        return image
+    top = margin * 2 + max(14, round(28 * scale)) if settings.heading.strip() else margin
     columns = min(len(settings.cards), settings.columns or (4 if width >= height * 1.65 else 2))
     placements = list(card_grid(settings.cards, columns, settings.wide_cards))
     rows = placements[-1][1] + 1
@@ -283,18 +302,37 @@ def dashboard_image(size, settings, readings, wallpaper=None):
         limit = 175 if settings.card_size == "Large" else 119
         card_height = min(card_height, round(limit * scale))
     if card_width < 15 or card_height < 16:
-        return image
-    factor = settings.text_size / 100
-    label_size = max(8, min(round(14 * scale * factor), card_height // 5))
-    value_size = max(10, min(round(49 * scale * factor), card_height // 2, card_height - label_size - 8))
-    inset = max(3, min(round(14 * scale), card_height // 7))
+        return {}
+    boxes = {}
     for key, row, column, span in placements:
-        x = margin + column * (card_width + gap)
-        y = top + row * (card_height + gap)
+        left = margin + column * (card_width + gap)
+        top_edge = top + row * (card_height + gap)
         actual_width = span * card_width + (span - 1) * gap
+        boxes[key] = (left, top_edge, left + actual_width, top_edge + card_height)
+    return boxes
+
+
+def dashboard_image(size, settings, readings, wallpaper=None):
+    image = background_image(size, settings, wallpaper)
+    draw = ImageDraw.Draw(image, "RGBA")
+    width, height = size
+    scale = min(width, height) / 360
+    margin = max(8, round(17 * scale))
+    if settings.heading.strip():
+        heading = max(14, round(28 * scale))
+        start = margin + 11 * scale
+        text, face = fitted_text(draw, settings.heading.strip(), heading, width - margin - start, bold=True)
+        draw.rectangle((margin, margin, margin + 3 * scale, margin + face.size), fill=settings.accent)
+        draw.text((start, margin), text, font=face, fill="#f6f7fa")
+    factor = settings.text_size / 100
+    for key, (x, y, right, bottom) in dashboard_boxes(size, settings).items():
+        actual_width, card_height = right - x, bottom - y
+        label_size = max(8, min(round(14 * scale * factor), card_height // 5))
+        value_size = max(10, min(round(49 * scale * factor), card_height // 2, card_height - label_size - 8))
+        inset = max(3, min(round(14 * scale), card_height // 7))
         text_width = actual_width - 2 * inset
         reading = readings.get(key, Reading())
-        draw.rounded_rectangle((x, y, x + actual_width, y + card_height), radius=max(4, round(11 * scale)),
+        draw.rounded_rectangle((x, y, right, bottom), radius=max(4, round(11 * scale)),
                                fill=(9, 20, 33, 224), outline=(124, 160, 191, 100))
         if card_height < inset * 2 + label_size + value_size + 4:
             label, label_font = fitted_text(draw, CARD_LABELS[key].upper(), label_size, text_width * 0.53)

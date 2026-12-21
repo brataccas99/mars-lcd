@@ -15,7 +15,7 @@ from mars_lcd import FRAME_INTERVAL, LiveFrame, controller_session, stream
 from msdisplay import HEIGHT, WIDTH, UnsupportedDisplay, UsbVideo, encode_frame
 from screen_content import (
     BACKGROUNDS, CARD_GAPS, CARD_LABELS, CARD_SIZES, FITS, MODES, ROTATIONS, TEXT_SIZES, DisplaySettings, MetricsSampler,
-    dashboard_image, fit_image, load_still, orient, scene_size,
+    dashboard_boxes, dashboard_image, fit_image, load_still, move_card, orient, orient_box, scene_size,
 )
 from video_player import VideoPlayer
 from windows_display import DesktopInstance, enable_dpi_awareness, monitor_list, position_window
@@ -95,7 +95,7 @@ class ControlPanel:
         self.usb = None
         self.monitor_output = None
         self.video = None
-        self.metrics = MetricsSampler()
+        self.metrics = MetricsSampler(cpu_temperature="cpu_temp" in self.settings.cards)
         self.status = tk.StringVar(value="Preview only")
         self.media_status = tk.StringVar(value="")
         self.revision = 0
@@ -104,6 +104,9 @@ class ControlPanel:
         self.last_readings = None
         self.frame = None
         self.packet = None
+        self.preview_cards = {}
+        self.drag_source = None
+        self.drag_target = None
         self.exiting = False
         self.scrubbing = False
         self.wanted_output = False
@@ -186,9 +189,15 @@ class ControlPanel:
         self._label(preview_header, "Live preview", bg=BAY, size=14, bold=True).pack(side="left")
         self.preview_format = self._label(preview_header, bg=BAY, fg=MUTED)
         self.preview_format.pack(side="right")
+        self.preview_help = self._label(preview_header, bg=BAY, fg=MUTED)
+        self.preview_help.pack(side="right", padx=(10, 16))
         self.canvas = tk.Canvas(bay, bg=BAY, borderwidth=0, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         self.canvas.bind("<Configure>", lambda _: self._draw_preview())
+        self.canvas.bind("<Motion>", self._card_cursor)
+        self.canvas.bind("<ButtonPress-1>", self._begin_card_drag)
+        self.canvas.bind("<B1-Motion>", self._drag_card)
+        self.canvas.bind("<ButtonRelease-1>", self._drop_card)
 
         output = tk.Frame(self.rail, bg=RAIL)
         output.pack(fill="x", padx=15, pady=(14, 12))
@@ -237,6 +246,7 @@ class ControlPanel:
             button.configure(style="Selected.TButton" if name == self.settings.mode else "TButton")
         pane = self.content_controls
         self.media_status.set("")
+        self.preview_help.configure(text="Drag cards to reorder" if self.settings.mode == "Dashboard" else "")
         if self.settings.mode == "Dashboard":
             self._dashboard_controls(pane)
         elif self.settings.mode == "Image":
@@ -334,6 +344,7 @@ class ControlPanel:
         enabled = [key for key, variable in self.card_vars.items() if variable.get()]
         previous = tuple(key for key in self.settings.cards if key in enabled)
         self.settings.cards = previous + tuple(key for key in enabled if key not in previous)
+        self.metrics.cpu_temperature = "cpu_temp" in self.settings.cards
         self._save()
 
     def _dashboard_layout(self):
@@ -648,9 +659,53 @@ class ControlPanel:
         self.canvas.delete("all")
         self.canvas.create_rectangle(x-w/2-9, y-h/2-9, x+w/2+9, y+h/2+9, fill="#080f1a", outline=FIELD, width=2)
         self.canvas.create_image(x, y, image=self.preview_photo)
+        self.preview_cards.clear()
+        if self.settings.mode == "Dashboard":
+            rotation = self.settings.rotation
+            logical = scene_size(self.frame.size, rotation)
+            scale_x, scale_y = w / self.frame.width, h / self.frame.height
+            for key, box in dashboard_boxes(logical, self.settings).items():
+                left, top, right, bottom = orient_box(box, logical, rotation)
+                self.preview_cards[key] = (x - w/2 + left * scale_x, y - h/2 + top * scale_y,
+                                           x - w/2 + right * scale_x, y - h/2 + bottom * scale_y)
+        self._mark_card_drag()
         monitor = self._monitor()
         physical = (monitor.width, monitor.height) if monitor else USB_SIZE
         self.preview_format.configure(text=f"{physical[0]} × {physical[1]} · {self.settings.rotation}°")
+
+    def _card_at(self, x, y):
+        return next((key for key, (left, top, right, bottom) in self.preview_cards.items()
+                     if left <= x < right and top <= y < bottom), None)
+
+    def _card_cursor(self, event):
+        self.canvas.configure(cursor="fleur" if self._card_at(event.x, event.y) else "")
+
+    def _begin_card_drag(self, event):
+        self.drag_source = self._card_at(event.x, event.y)
+        self.drag_target = None
+        self._mark_card_drag()
+
+    def _drag_card(self, event):
+        if self.drag_source is None:
+            return
+        self.drag_target = self._card_at(event.x, event.y)
+        self._mark_card_drag()
+
+    def _mark_card_drag(self):
+        self.canvas.delete("card-drag")
+        for key, color, outline in ((self.drag_source, BLUE, 2), (self.drag_target, ACCENT, 3)):
+            if key is not None and key in self.preview_cards:
+                self.canvas.create_rectangle(*self.preview_cards[key], outline=color, width=outline, tags="card-drag")
+
+    def _drop_card(self, event):
+        if self.drag_source is not None:
+            cards = move_card(self.settings.cards, self.drag_source, self._card_at(event.x, event.y))
+            if cards != self.settings.cards:
+                self.settings.cards = cards
+                self._save()
+                self._render_if_changed()
+        self.drag_source = self.drag_target = None
+        self._mark_card_drag()
 
     @staticmethod
     def _timestamp(seconds):

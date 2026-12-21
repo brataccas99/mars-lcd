@@ -7,7 +7,11 @@ import unittest
 import av
 from PIL import Image
 
-from screen_content import DisplaySettings, background_image, card_grid, dashboard_image, fit_image, orient, scene_size
+from hardware_sensors import cpu_package_temperature
+from screen_content import (
+    DisplaySettings, background_image, card_grid, dashboard_boxes, dashboard_image, fit_image,
+    move_card, orient, orient_box, scene_size,
+)
 from video_player import VideoPlayer
 
 
@@ -43,6 +47,31 @@ class SceneTests(unittest.TestCase):
     def test_wide_cards_wrap_without_overlapping_neighbours(self):
         result = list(card_grid(("cpu", "clock", "gpu"), 2, ("clock",)))
         self.assertEqual(result, [("cpu", 0, 0, 1), ("clock", 1, 0, 2), ("gpu", 2, 0, 1)])
+
+    def test_drag_reorders_cards_and_rotates_the_same_hit_boxes(self):
+        order = ("cpu", "memory", "gpu")
+        moved = move_card(order, "cpu", "gpu")
+        self.assertEqual(moved, ("memory", "gpu", "cpu"))
+        self.assertEqual(move_card(moved, "gpu", None), moved)
+        settings = DisplaySettings(cards=moved)
+        logical = (960, 360)
+        boxes = dashboard_boxes(logical, settings)
+        self.assertEqual(tuple(boxes), moved)
+        x1, y1, x2, y2 = boxes["memory"]
+        self.assertEqual(orient_box(boxes["memory"], logical, 90), (360-y2, x1, 360-y1, x2))
+
+
+class SensorTests(unittest.TestCase):
+    def test_reads_cpu_packages_and_ignores_other_temperature_sensors(self):
+        data = {"Children": [
+            {"Text": "CPU Package", "SensorId": "/gpu-nvidia/0/temperature/0", "RawValue": 83},
+            {"Text": "CPU CCD1", "SensorId": "/amdcpu/0/temperature/1", "RawValue": 68},
+            {"Text": "CPU Package", "SensorId": "/intelcpu/0/temperature/0", "RawValue": 58.2},
+            {"Children": [{"Text": "Core (Tctl/Tdie)", "SensorId": "/amdcpu/0/temperature/0",
+                           "RawValue": "140,0 °F", "Value": "140,0 °F"}]},
+        ]}
+        self.assertEqual(cpu_package_temperature(data), 60)
+        self.assertIsNone(cpu_package_temperature({"Children": data["Children"][:2]}))
 
 
 class VideoTests(unittest.TestCase):
