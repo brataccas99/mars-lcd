@@ -7,10 +7,12 @@ import subprocess
 from threading import Event, Thread
 import tkinter as tk
 from tkinter import colorchooser, filedialog, ttk
+import webbrowser
 
 import pystray
 from PIL import Image, ImageDraw, ImageOps, ImageTk
 
+from hardware_sensors import read_cpu_temperature
 from mars_lcd import FRAME_INTERVAL, LiveFrame, controller_session, stream
 from msdisplay import HEIGHT, WIDTH, UnsupportedDisplay, UsbVideo, encode_frame
 from screen_content import (
@@ -125,7 +127,7 @@ class ControlPanel:
             root.withdraw()
         else:
             root.deiconify()
-        root.protocol("WM_DELETE_WINDOW", self._hide)
+        root.protocol("WM_DELETE_WINDOW", self._close_controls)
         self._tick()
         if not preview_only:
             root.after(100, self._connect)
@@ -174,6 +176,7 @@ class ControlPanel:
         self._label(header, "Mars LCD", bg=BASE, size=25, bold=True).pack(side="left")
         self.power_button = ttk.Button(header, text="Connect display", style="Accent.TButton", command=self._toggle)
         self.power_button.pack(side="right")
+        ttk.Button(header, text="Hide to tray", command=self._hide).pack(side="right", padx=(0, 7))
         status = self._label(header, bg=BASE, fg=MUTED, variable=self.status)
         status.configure(wraplength=440, justify="right")
         status.pack(side="right", padx=(12, 16))
@@ -244,6 +247,9 @@ class ControlPanel:
                                              command=self._change_startup,
                                              state="normal" if self.startup is not None else "disabled")
         self.startup_check.pack(anchor="w", pady=(10, 0))
+        self.keep_running_var = tk.BooleanVar(value=self.settings.keep_running_on_close)
+        ttk.Checkbutton(options, text="Keep running when closed", variable=self.keep_running_var,
+                        command=self._change_close_behavior).pack(anchor="w", pady=(5, 0))
         self.startup_error = self._label(options, fg=ACCENT)
         self.startup_error.configure(wraplength=290, justify="left")
 
@@ -280,7 +286,10 @@ class ControlPanel:
             ttk.Checkbutton(choices, text=name, variable=self.card_vars[key], command=self._change_cards).grid(
                 row=index // 2, column=index % 2, sticky="w", pady=2,
             )
-        self._label(pane, "Background", size=14, bold=True).pack(anchor="w", pady=(17, 6))
+        background_row = tk.Frame(pane, bg=RAIL)
+        background_row.pack(fill="x", pady=(12, 6))
+        self._label(background_row, "Background", size=14, bold=True).pack(side="left")
+        ttk.Button(background_row, text="CPU sensor…", command=self._show_cpu_sensor).pack(side="right")
         self.background_var = tk.StringVar(value=self.settings.background)
         choices = ttk.Combobox(pane, values=(*BACKGROUNDS, "Color", "Wallpaper"),
                                textvariable=self.background_var, state="readonly")
@@ -475,6 +484,53 @@ class ControlPanel:
         self.settings.fit = self.fit_var.get()
         self.settings.rotation = int(self.angle_var.get().rstrip("°"))
         self._save()
+
+    def _change_close_behavior(self):
+        self.settings.keep_running_on_close = self.keep_running_var.get()
+        self._save()
+
+    def _show_cpu_sensor(self):
+        window = tk.Toplevel(self.root, bg=RAIL)
+        window.title("CPU temperature")
+        window.transient(self.root)
+        window.resizable(False, False)
+        body = tk.Frame(window, bg=RAIL, padx=19, pady=16)
+        body.pack(fill="both", expand=True)
+        status = tk.StringVar(value="Checking the local sensor feed…")
+        self._label(body, "CPU package temperature", size=16, bold=True).pack(fill="x")
+        self._label(body, variable=status, fg=ACCENT, size=12, bold=True).pack(fill="x", pady=(7, 8))
+        guidance = self._label(body, "In Libre Hardware Monitor, open Options → Remote Web Server. "
+                               "Use Interface / Port to select 127.0.0.1 and port 8085, then choose Run.", fg=MUTED)
+        guidance.configure(wraplength=348, justify="left")
+        guidance.pack(fill="x", pady=(0, 10))
+        buttons = tk.Frame(body, bg=RAIL)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Libre Hardware Monitor", command=lambda: webbrowser.open(
+            "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest",
+        )).pack(side="left", padx=(0, 5))
+        retry = ttk.Button(buttons, text="Check again")
+        retry.pack(side="left", padx=(0, 5))
+        ttk.Button(buttons, text="Done", command=window.destroy).pack(side="right")
+        window.bind("<Escape>", lambda _: window.destroy())
+        readings = SimpleQueue()
+
+        def display_result():
+            try:
+                reading = readings.get_nowait()
+            except Empty:
+                window.after(70, display_result)
+                return
+            status.set(f"{reading.celsius:.0f}°C · {reading.detail}" if reading.celsius is not None else reading.detail)
+            retry.configure(state="normal")
+
+        def check():
+            retry.configure(state="disabled")
+            status.set("Checking the local sensor feed…")
+            Thread(target=lambda: readings.put(read_cpu_temperature()), name="Probe CPU sensor", daemon=True).start()
+            window.after(70, display_result)
+
+        retry.configure(command=check)
+        check()
 
     def _change_startup(self):
         if self.startup is None:
@@ -776,6 +832,12 @@ class ControlPanel:
 
     def _hide(self):
         self.root.withdraw()
+
+    def _close_controls(self):
+        if self.settings.keep_running_on_close:
+            self._hide()
+        else:
+            self._exit()
 
     def _exit(self):
         if self.exiting:

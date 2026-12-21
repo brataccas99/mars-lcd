@@ -25,9 +25,9 @@ Choose a source in the desktop controls.
 - **Image** opens local photos and graphics. **Fill** crops the edges to cover the screen. **Fit** keeps the whole image visible.
 - **Video** opens local videos and animated GIFs. Use Play/Pause, Restart, the timeline, and Loop. Playback is silent. The direct USB output is limited to 8 frames per second to leave room for the panel's frame transfer.
 
-Rotation applies to every source. Mars LCD saves your selection locally in `%LOCALAPPDATA%\MarsLCD\settings.json`. Closing the controls leaves the display running. Reopen the controls from the tray or by launching Mars LCD again. Use **Exit Mars LCD** in its tray menu to stop it.
+Rotation applies to every source. Mars LCD saves your selection locally in `%LOCALAPPDATA%\MarsLCD\settings.json`. **Keep running when closed** is on by default, so clicking X hides the controls and leaves the display in the background. **Hide to tray** does the same on demand. Reopen the controls from the tray or by launching Mars LCD again. Uncheck the setting to exit when you close the window, or use **Exit Mars LCD** in the tray menu.
 
-**CPU temperature** reads package or die temperature from a running Libre Hardware Monitor at `http://localhost:8085/data.json`. Configure its web server for local access. Mars LCD reads this endpoint over loopback and shows the sensor as unavailable when the feed has no CPU package reading. [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+**CPU temperature** reads package or die temperature from a running Libre Hardware Monitor at `http://127.0.0.1:8085/data.json`. Use **CPU sensor…** to check the connection. In Libre Hardware Monitor, set **Options → Remote Web Server → Interface / Port** to `127.0.0.1:8085`, then select **Run**. The card reports whether the sensor feed is offline or the CPU package sensor is missing. [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
 
 For a direct USB diagnostic from PowerShell, exit both desktop controllers and run the 15-second color test.
 

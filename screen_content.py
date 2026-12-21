@@ -49,6 +49,7 @@ class DisplaySettings:
     cards: tuple[str, ...] = ("cpu", "memory", "gpu", "gpu_temp", "storage", "clock")
     loop: bool = True
     target: str = "usb"
+    keep_running_on_close: bool = True
     heading: str = ""
     columns: int = 0
     card_size: str = "Fill screen"
@@ -91,8 +92,9 @@ class DisplaySettings:
                 cards = tuple(dict.fromkeys(card for card in data[field]
                                             if isinstance(card, str) and card in CARD_LABELS))
                 setattr(settings, field, cards)
-        if isinstance(data.get("loop"), bool):
-            settings.loop = data["loop"]
+        for field in ("loop", "keep_running_on_close"):
+            if isinstance(data.get(field), bool):
+                setattr(settings, field, data[field])
         return settings
 
     def save(self, path):
@@ -191,8 +193,9 @@ class SystemReadings:
         now = datetime.now()
         return {
             "cpu": percent(psutil.cpu_percent(), "Processor"),
-            "cpu_temp": Reading(f"{cpu_temp:.0f}°C", "CPU package") if cpu_temp is not None
-            else Reading(detail="Local sensor source needed"),
+            "cpu_temp": Reading(f"{cpu_temp.celsius:.0f}°C", cpu_temp.detail)
+            if cpu_temp is not None and cpu_temp.celsius is not None
+            else Reading(detail=cpu_temp.detail if cpu_temp is not None else "Local sensor source needed"),
             "memory": percent(memory.percent, f"{memory.used / 2**30:.1f} of {memory.total / 2**30:.1f} GiB"),
             "gpu": gpu, "gpu_temp": gpu_temp,
             "storage": percent(disk.percent, f"{disk.free / 2**30:.0f} GiB free"),

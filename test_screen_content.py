@@ -1,13 +1,15 @@
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 import unittest
+from unittest.mock import MagicMock, Mock, patch
 
 import av
 from PIL import Image
 
-from hardware_sensors import cpu_package_temperature
+from hardware_sensors import CPUReading, cpu_package_temperature, read_cpu_temperature
 from screen_content import (
     DisplaySettings, background_image, card_grid, dashboard_boxes, dashboard_image, fit_image,
     move_card, orient, orient_box, scene_size,
@@ -20,6 +22,7 @@ class SceneTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
             settings = DisplaySettings(mode="Image", image="photo.png", rotation=90, cards=("clock",),
+                                       keep_running_on_close=False,
                                        heading="My build", columns=3, text_size=140, wide_cards=("clock",))
             settings.save(path)
             self.assertEqual(DisplaySettings.load(path), settings)
@@ -48,6 +51,18 @@ class SceneTests(unittest.TestCase):
         result = list(card_grid(("cpu", "clock", "gpu"), 2, ("clock",)))
         self.assertEqual(result, [("cpu", 0, 0, 1), ("clock", 1, 0, 2), ("gpu", 2, 0, 1)])
 
+    @unittest.skipUnless(sys.platform == "win32", "Desktop controls use the Windows tray")
+    def test_close_hides_controls_without_exiting_when_the_option_is_on(self):
+        from desktop import ControlPanel
+
+        panel = Mock(settings=DisplaySettings())
+        ControlPanel._close_controls(panel)
+        panel._hide.assert_called_once()
+        panel._exit.assert_not_called()
+        panel.settings.keep_running_on_close = False
+        ControlPanel._close_controls(panel)
+        panel._exit.assert_called_once()
+
     def test_drag_reorders_cards_and_rotates_the_same_hit_boxes(self):
         order = ("cpu", "memory", "gpu")
         moved = move_card(order, "cpu", "gpu")
@@ -72,6 +87,24 @@ class SensorTests(unittest.TestCase):
         ]}
         self.assertEqual(cpu_package_temperature(data), 60)
         self.assertIsNone(cpu_package_temperature({"Children": data["Children"][:2]}))
+
+    def test_reads_a_loopback_feed_with_an_exact_host_binding(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.read.return_value = json.dumps({"Text": "CPU Package", "RawValue": 48.5,
+                                                 "SensorId": "/intelcpu/0/temperature/0"}).encode()
+        with patch("hardware_sensors.HTTPConnection") as connect:
+            connect.return_value.getresponse.return_value = response
+            self.assertEqual(read_cpu_temperature(), CPUReading(48.5, "CPU package"))
+
+        connect.assert_called_once_with("127.0.0.1", 8085, timeout=0.4)
+        connect.return_value.request.assert_called_once_with("GET", "/data.json", headers={"Host": "127.0.0.1:8085"})
+
+    def test_reports_an_offline_source_without_inventing_a_temperature(self):
+        with patch("hardware_sensors.HTTPConnection") as connect:
+            connect.return_value.request.side_effect = ConnectionRefusedError()
+            self.assertEqual(read_cpu_temperature(), CPUReading(None, "Sensor server offline"))
 
 
 class VideoTests(unittest.TestCase):

@@ -1,5 +1,6 @@
 """Read CPU package temperature from a local Libre Hardware Monitor feed."""
 
+from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 import re
@@ -9,6 +10,12 @@ CPU_IDENTIFIERS = {"intelcpu", "amdcpu", "genericcpu", "armcpu"}
 PACKAGE_LABELS = {"cpu package", "core (tctl/tdie)", "cpu (tctl/tdie)", "cpu tctl/tdie", "cpu (tdie)"}
 TEMPERATURE = re.compile(r"\s*([-+]?\d+(?:[.,]\d+)?)\s*°?\s*([CF])\s*", re.IGNORECASE)
 MAX_SENSOR_RESPONSE = 1_000_000
+
+
+@dataclass(frozen=True)
+class CPUReading:
+    celsius: float | None
+    detail: str
 
 
 def cpu_package_temperature(tree):
@@ -46,17 +53,24 @@ def cpu_package_temperature(tree):
 
 
 def read_cpu_temperature():
-    connection = HTTPConnection("127.0.0.1", 8085, timeout=0.4)
-    try:
-        connection.request("GET", "/data.json", headers={"Host": "localhost:8085"})
-        with connection.getresponse() as response:
-            if response.status != 200:
-                return None
-            body = response.read(MAX_SENSOR_RESPONSE + 1)
-            if len(body) > MAX_SENSOR_RESPONSE:
-                return None
-        return cpu_package_temperature(json.loads(body))
-    except (OSError, HTTPException, ValueError, UnicodeError, RecursionError):
-        return None
-    finally:
-        connection.close()
+    for host in ("127.0.0.1:8085", "localhost:8085"):
+        connection = HTTPConnection("127.0.0.1", 8085, timeout=0.4)
+        try:
+            connection.request("GET", "/data.json", headers={"Host": host})
+            with connection.getresponse() as response:
+                # HTTP.sys can require the Host header to match the configured prefix.
+                if response.status in (400, 404) and host.startswith("127.0.0.1"):
+                    continue
+                if response.status != 200:
+                    return CPUReading(None, f"Sensor server HTTP {response.status}")
+                body = response.read(MAX_SENSOR_RESPONSE + 1)
+                if len(body) > MAX_SENSOR_RESPONSE:
+                    return CPUReading(None, "Sensor response too large")
+            celsius = cpu_package_temperature(json.loads(body))
+            return CPUReading(celsius, "CPU package" if celsius is not None else "CPU package sensor missing")
+        except (OSError, HTTPException):
+            return CPUReading(None, "Sensor server offline")
+        except (ValueError, RecursionError):
+            return CPUReading(None, "Invalid sensor response")
+        finally:
+            connection.close()
