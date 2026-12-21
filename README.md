@@ -1,6 +1,6 @@
 # Mars LCD
 
-An independent Windows controller for a **360 × 960 USB case display** sold by Mars Gaming. It can show a PC dashboard, a static image, or a color and orientation test. It uses the installed libusb-win32 driver and Windows HID support.
+Mars LCD is an independent Windows project for embedded PC case displays. The goal is to support panels across brands and controller families. The current build is verified on one **360 × 960 MS912C USB display** sold by Mars Gaming. It can show a PC dashboard, a static image, or a color and orientation test using the installed libusb-win32 driver and Windows HID support.
 
 ## Compatibility
 
