@@ -86,10 +86,11 @@ class MonitorOutput:
 
 
 class ControlPanel:
-    def __init__(self, root, instance, settings_file, *, background, preview_only):
+    def __init__(self, root, instance, settings_file, *, background, preview_only, startup=None):
         self.root = root
         self.instance = instance
         self.settings_file = settings_file
+        self.startup = startup
         self.settings = DisplaySettings.load(settings_file)
         self.events = SimpleQueue()
         self.usb = None
@@ -238,6 +239,13 @@ class ControlPanel:
         rotation.grid(row=1, column=1, sticky="ew")
         fit.bind("<<ComboboxSelected>>", self._change_layout)
         rotation.bind("<<ComboboxSelected>>", self._change_layout)
+        self.startup_var = tk.BooleanVar(value=self.startup is not None and self.startup.enabled())
+        self.startup_check = ttk.Checkbutton(options, text="Start with Windows", variable=self.startup_var,
+                                             command=self._change_startup,
+                                             state="normal" if self.startup is not None else "disabled")
+        self.startup_check.pack(anchor="w", pady=(10, 0))
+        self.startup_error = self._label(options, fg=ACCENT)
+        self.startup_error.configure(wraplength=290, justify="left")
 
     def _show_controls(self):
         for widget in self.content_controls.winfo_children():
@@ -467,6 +475,24 @@ class ControlPanel:
         self.settings.fit = self.fit_var.get()
         self.settings.rotation = int(self.angle_var.get().rstrip("°"))
         self._save()
+
+    def _change_startup(self):
+        if self.startup is None:
+            return
+        enabled = self.startup_var.get()
+        self.startup_check.configure(state="disabled")
+        self.startup_error.pack_forget()
+
+        def update():
+            error = ""
+            try:
+                self.startup.set_enabled(enabled)
+            except (OSError, subprocess.SubprocessError) as problem:
+                error = str(problem)
+                logging.warning("Could not change the Windows Startup shortcut: %s", error)
+            self.events.put(("startup", self.startup.enabled(), error))
+
+        Thread(target=update, name="Update Windows Startup", daemon=True).start()
 
     def _choose_background(self, _event):
         name = self.background_var.get()
@@ -780,6 +806,12 @@ class ControlPanel:
                 break
             if action == "show":
                 self._show()
+            if action == "startup":
+                self.startup_var.set(source)
+                self.startup_check.configure(state="normal")
+                if message:
+                    self.startup_error.configure(text=message)
+                    self.startup_error.pack(fill="x", pady=(4, 0))
             if source is self.usb and self.usb is not None:
                 if action == "usb" and self.wanted_output:
                     self.status.set(message)
@@ -805,7 +837,7 @@ class ControlPanel:
         self.root.after(65 if playing else 150, self._tick)
 
 
-def run(settings_file, *, background=False, preview_only=False):
+def run(settings_file, *, background=False, preview_only=False, startup=None):
     instance = DesktopInstance()
     try:
         if instance.existing:
@@ -815,7 +847,8 @@ def run(settings_file, *, background=False, preview_only=False):
         enable_dpi_awareness()
         root = tk.Tk()
         root.withdraw()
-        panel = ControlPanel(root, instance, settings_file, background=background, preview_only=preview_only)
+        panel = ControlPanel(root, instance, settings_file, background=background, preview_only=preview_only,
+                             startup=startup)
         try:
             root.mainloop()
         finally:

@@ -5,6 +5,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
+import sys
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,8 +21,11 @@ def main(argv=None):
     )
     try:
         import desktop
+        from windows_startup import StartupShortcut
 
-        return desktop.run(log_dir / "settings.json", background=args.background, preview_only=args.preview_only)
+        startup = StartupShortcut(sys.executable) if getattr(sys, "frozen", False) else None
+        return desktop.run(log_dir / "settings.json", background=args.background, preview_only=args.preview_only,
+                           startup=startup)
     except Exception:
         logging.exception("The Mars LCD dashboard stopped unexpectedly")
         return 1
