@@ -14,26 +14,47 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(frame[-8:], bytes.fromhex("ff c0 00 00 00 00 00 00"))
         self.assertEqual(frame[8:-8], bytes((30, 18, 254)) * (WIDTH * HEIGHT))
 
-    def test_continuous_mode_resends_after_reconnect_only(self):
+    def test_continuous_mode_resends_after_reconnect(self):
         original, reconnected = Mock(), Mock()
-        original.check_output.side_effect = OSError("USB disconnected")
+        original.show.side_effect = [None, OSError("USB disconnected")]
         render = Mock(return_value=b"same frame")
 
         with (
             patch.object(mars_lcd, "ensure_vendor_closed"),
             patch.object(mars_lcd, "Display", side_effect=[original, reconnected]),
             patch.object(mars_lcd, "WindowsSuspendClock") as clock,
-            patch.object(mars_lcd, "sleep", side_effect=[None, None, None, KeyboardInterrupt]),
+            patch.object(mars_lcd, "sleep", side_effect=[None, None, KeyboardInterrupt]),
             self.assertLogs(mars_lcd.LOG, "WARNING") as logs,
             self.assertRaises(KeyboardInterrupt),
         ):
             clock.return_value.milliseconds.return_value = 0
             mars_lcd.stream(Mock(), render, seconds=None)
 
-        original.show.assert_called_once_with(b"same frame")
+        self.assertEqual(original.show.call_count, 2)
         reconnected.show.assert_called_once_with(b"same frame")
-        reconnected.check_output.assert_called_once()
         self.assertIn("Retrying", logs.output[0])
+
+    def test_static_image_is_resent_before_the_next_render(self):
+        display, render = Mock(), Mock(return_value=b"same frame")
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with (
+            patch.object(mars_lcd, "ensure_vendor_closed"),
+            patch.object(mars_lcd, "Display", return_value=display),
+            patch.object(mars_lcd, "WindowsSuspendClock") as clock,
+            patch.object(mars_lcd, "monotonic", side_effect=lambda: elapsed),
+            patch.object(mars_lcd, "sleep", side_effect=advance),
+        ):
+            clock.return_value.milliseconds.return_value = 0
+            mars_lcd.stream(Mock(), render, seconds=1.1)
+
+        render.assert_called_once()
+        self.assertEqual(display.show.call_count, 3)
+        self.assertTrue(all(call.args == (b"same frame",) for call in display.show.call_args_list))
 
     def test_windows_resume_reopens_and_redraws_with_no_usb_error(self):
         original, after_resume = Mock(), Mock()

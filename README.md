@@ -33,9 +33,11 @@ After exiting the Mars Gaming app, run the 15-second color test.
 
 On December 21, 2026, the installed vendor app (`1.0.0.47`) repeatedly logged `List<T>.Add` index errors in `CpuIDData.GetInfo`, collection-modified exceptions in `DisplayInfo.SetValue`, and a null reference in `GetGPUData` during default theme loading. The vendor SDK also logged USB I/O failures and device recovery attempts on earlier dates. On December 13 at 08:20:15 local time, Windows recorded a wake, followed by a USB error at 08:20:24 and the SDK removing the display at 08:20:25. The cause of the flicker in the dashboard test remains open.
 
-Mars LCD reads CPU and memory usage through Windows, retransmits only when the rendered frame changes, and checks panel status while running. In continuous mode it reopens the USB interfaces after an I/O error, a lost link, or a disabled panel output. It also reopens the display and redraws after a Windows sleep interval. On the initial unit, a one-minute dashboard run sent 29 frames without USB errors while the panel still visibly flickered or went black. A 45-second test sent one static frame and passed 22 panel-status checks. Both a 100 ms and a 16 ms frame-trigger delay completed eight transfers with the display gate enabled and the link asserted at every sample. Suppressing the frame trigger during a separate test resulted in a USB timeout. Visual stability and recovery after a real sleep/wake cycle remain to be verified.
+Mars LCD reads CPU and memory usage through Windows every two seconds and sends the current frame to the panel twice per second. During a December 21 retest, the panel showed Welcome while holding one frame, and the next frame transfer timed out. The repeated-frame test sent 80 frames successfully in 40 seconds, and the color bars were visible during the run. The user reported a lit backlight with no image after the vendor app restarted. The updated dashboard then sent 28 frames in a 15-second run without a USB error.
 
-Run the frame encoding, EDID parsing, USB reconnect, and simulated Windows resume tests with `.\.venv\Scripts\python.exe -m unittest -v` from PowerShell in this directory.
+In continuous mode the controller checks panel status and reopens the USB interfaces after an I/O error, a lost link, or a disabled panel output. It also reopens the display and redraws after a Windows sleep interval. Prolonged visual stability and recovery after a real sleep/wake cycle remain to be verified.
+
+Run the frame encoding, static refresh, EDID parsing, USB reconnect, and simulated Windows resume tests with `.\.venv\Scripts\python.exe -m unittest -v` from PowerShell in this directory.
 
 ## References
 

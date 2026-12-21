@@ -21,6 +21,7 @@ BACKGROUND = "#101821"
 FOREGROUND = "#eff6ff"
 SECONDARY = "#a5bacd"
 ACCENT = "#55d8bb"
+FRAME_INTERVAL = 0.5
 POLL_INTERVAL = 2.0
 RESUME_THRESHOLD_MS = 500
 
@@ -141,24 +142,30 @@ def stream(video, render, *, seconds):
             with ExitStack() as resources:
                 suspend_at_open = suspend_clock.milliseconds()
                 display = Display(resources, video)
-                last_frame = render()
-                display.show(last_frame)
+                frame = render()
+                display.show(frame)
                 frames_sent += 1
                 LOG.info("First frame sent to the 360x960 display")
+                now = monotonic()
+                next_frame = now + FRAME_INTERVAL
+                next_poll = now + POLL_INTERVAL
                 while deadline is None or monotonic() < deadline:
-                    delay = POLL_INTERVAL if deadline is None else min(POLL_INTERVAL, deadline - monotonic())
-                    sleep(max(0, delay))
-                    if deadline is not None and monotonic() >= deadline:
+                    wake_at = next_frame if deadline is None else min(next_frame, deadline)
+                    sleep(max(0, wake_at - monotonic()))
+                    now = monotonic()
+                    if deadline is not None and now >= deadline:
                         break
                     if suspend_clock.milliseconds() - suspend_at_open >= RESUME_THRESHOLD_MS:
                         LOG.info("Windows resumed from sleep. Reopening the display")
                         break
-                    display.check_output()
-                    frame = render()
-                    if frame != last_frame:
-                        display.show(frame)
-                        frames_sent += 1
-                        last_frame = frame
+                    if now >= next_poll:
+                        display.check_output()
+                        frame = render()
+                        next_poll = now + POLL_INTERVAL
+                    # The panel can return to Welcome while an unchanged image is idle.
+                    display.show(frame)
+                    frames_sent += 1
+                    next_frame = now + FRAME_INTERVAL
         except OSError as error:
             if deadline is not None:
                 raise
