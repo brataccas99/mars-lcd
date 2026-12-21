@@ -1,15 +1,20 @@
-"""Read CPU package temperature from a local Libre Hardware Monitor feed."""
+"""Read CPU package temperature from Libre Hardware Monitor."""
 
+import csv
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
+from pathlib import Path
 import re
+from time import time
 
 
 CPU_IDENTIFIERS = {"intelcpu", "amdcpu", "genericcpu", "armcpu"}
 PACKAGE_LABELS = {"cpu package", "core (tctl/tdie)", "cpu (tctl/tdie)", "cpu tctl/tdie", "cpu (tdie)"}
 TEMPERATURE = re.compile(r"\s*([-+]?\d+(?:[.,]\d+)?)\s*°?\s*([CF])\s*", re.IGNORECASE)
 MAX_SENSOR_RESPONSE = 1_000_000
+LOG_TAIL_SIZE = 65_536
+LOG_FRESHNESS_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -52,7 +57,47 @@ def cpu_package_temperature(tree):
     return max(readings, default=None)
 
 
-def read_cpu_temperature():
+def read_cpu_log(folder):
+    try:
+        candidates = ((path.stat().st_mtime, path) for path in Path(folder).glob("LibreHardwareMonitorLog-*.csv"))
+        newest = max(candidates, default=None)
+        if newest is None:
+            return CPUReading(None, "Sensor log not found")
+        modified, path = newest
+        if time() - modified > LOG_FRESHNESS_SECONDS:
+            return CPUReading(None, "Sensor log is stale")
+        with path.open("rb") as file:
+            identifiers = file.readline(LOG_TAIL_SIZE)
+            names = file.readline(LOG_TAIL_SIZE)
+            start = file.tell()
+            end = file.seek(0, 2)
+            offset = max(start, end - LOG_TAIL_SIZE)
+            file.seek(offset)
+            if offset > start:
+                file.readline(LOG_TAIL_SIZE)
+            tail = file.read(LOG_TAIL_SIZE)
+        # The logger can be adding a row while this file is read.
+        rows = tail[:tail.rfind(b"\n") + 1].splitlines()
+        if not rows:
+            return CPUReading(None, "Waiting for a sensor sample")
+        ids = next(csv.reader([identifiers.decode("utf-8-sig")]))
+        labels = next(csv.reader([names.decode("utf-8-sig")]))
+        values = next(csv.reader([rows[-1].decode("utf-8-sig")]))
+        if len(values) != len(ids):
+            return CPUReading(None, "Waiting for a complete sensor sample")
+        sensors = []
+        for identifier, label, value in zip(ids[1:], labels[1:], values[1:]):
+            if value and identifier.startswith(tuple(f"/{name}/" for name in CPU_IDENTIFIERS)):
+                sensors.append({"Text": label, "SensorId": identifier, "Value": f"{value} °C"})
+        celsius = cpu_package_temperature({"Children": sensors})
+        return CPUReading(celsius, "CPU package" if celsius is not None else "CPU package sensor missing")
+    except (OSError, ValueError, csv.Error):
+        return CPUReading(None, "Could not read the sensor log")
+
+
+def read_cpu_temperature(log_folder=None):
+    if log_folder:
+        return read_cpu_log(log_folder)
     for host in ("127.0.0.1:8085", "localhost:8085"):
         connection = HTTPConnection("127.0.0.1", 8085, timeout=0.4)
         try:

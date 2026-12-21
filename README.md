@@ -27,7 +27,7 @@ Choose a source in the desktop controls.
 
 Rotation applies to every source. Mars LCD saves your selection locally in `%LOCALAPPDATA%\MarsLCD\settings.json`. **Keep running when closed** is on by default, so clicking X hides the controls and leaves the display in the background. **Hide to tray** does the same on demand. Reopen the controls from the tray or by launching Mars LCD again. Uncheck the setting to exit when you close the window, or use **Exit Mars LCD** in the tray menu.
 
-**CPU temperature** reads package or die temperature from a running Libre Hardware Monitor at `http://127.0.0.1:8085/data.json`. Use **CPU sensor…** to check the connection. In Libre Hardware Monitor, set **Options → Remote Web Server → Interface / Port** to `127.0.0.1:8085`, then select **Run**. The card reports whether the sensor feed is offline or the CPU package sensor is missing. [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+**CPU temperature** reads package or die temperature from Libre Hardware Monitor. Enable **Options → Log Sensors** with a short logging interval, then select the monitor's log folder under **CPU sensor… → Choose log folder**. Mars LCD follows the latest CSV and marks stale readings unavailable. It can also read a local HTTP feed at `http://127.0.0.1:8085/data.json` if one is already configured. [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
 
 For a direct USB diagnostic from PowerShell, exit both desktop controllers and run the 15-second color test.
 

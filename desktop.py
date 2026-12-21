@@ -98,7 +98,8 @@ class ControlPanel:
         self.usb = None
         self.monitor_output = None
         self.video = None
-        self.metrics = MetricsSampler(cpu_temperature="cpu_temp" in self.settings.cards)
+        self.metrics = MetricsSampler(cpu_temperature="cpu_temp" in self.settings.cards,
+                                      cpu_log_folder=self.settings.cpu_log_folder)
         self.status = tk.StringVar(value="Preview only")
         self.media_status = tk.StringVar(value="")
         self.revision = 0
@@ -499,18 +500,25 @@ class ControlPanel:
         status = tk.StringVar(value="Checking the local sensor feed…")
         self._label(body, "CPU package temperature", size=16, bold=True).pack(fill="x")
         self._label(body, variable=status, fg=ACCENT, size=12, bold=True).pack(fill="x", pady=(7, 8))
-        guidance = self._label(body, "In Libre Hardware Monitor, open Options → Remote Web Server. "
-                               "Use Interface / Port to select 127.0.0.1 and port 8085, then choose Run.", fg=MUTED)
+        source = self._label(body, fg=BLUE)
+        source.configure(wraplength=348, justify="left")
+        source.pack(fill="x", pady=(0, 7))
+        guidance = self._label(body, "In Libre Hardware Monitor, enable Options → Log Sensors, choose a short "
+                               "logging interval, then select the folder that contains its CSV logs.", fg=MUTED)
         guidance.configure(wraplength=348, justify="left")
         guidance.pack(fill="x", pady=(0, 10))
         buttons = tk.Frame(body, bg=RAIL)
         buttons.pack(fill="x")
-        ttk.Button(buttons, text="Libre Hardware Monitor", command=lambda: webbrowser.open(
-            "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest",
-        )).pack(side="left", padx=(0, 5))
+        ttk.Button(buttons, text="Choose log folder…", command=lambda: choose_folder()).pack(side="left", padx=(0, 5))
         retry = ttk.Button(buttons, text="Check again")
         retry.pack(side="left", padx=(0, 5))
         ttk.Button(buttons, text="Done", command=window.destroy).pack(side="right")
+        links = tk.Frame(body, bg=RAIL)
+        links.pack(fill="x", pady=(7, 0))
+        ttk.Button(links, text="Get Libre Hardware Monitor", command=lambda: webbrowser.open(
+            "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest",
+        )).pack(side="left", padx=(0, 5))
+        ttk.Button(links, text="Use local HTTP feed", command=lambda: set_folder("")).pack(side="left")
         window.bind("<Escape>", lambda _: window.destroy())
         readings = SimpleQueue()
 
@@ -526,8 +534,21 @@ class ControlPanel:
         def check():
             retry.configure(state="disabled")
             status.set("Checking the local sensor feed…")
-            Thread(target=lambda: readings.put(read_cpu_temperature()), name="Probe CPU sensor", daemon=True).start()
+            folder = self.settings.cpu_log_folder
+            source.configure(text=folder or "Source: local HTTP feed")
+            Thread(target=lambda: readings.put(read_cpu_temperature(folder)), name="Probe CPU sensor", daemon=True).start()
             window.after(70, display_result)
+
+        def set_folder(folder):
+            self.settings.cpu_log_folder = folder
+            self.metrics.cpu_log_folder = folder
+            self._save()
+            check()
+
+        def choose_folder():
+            folder = filedialog.askdirectory(parent=window, title="Select Libre Hardware Monitor log folder")
+            if folder:
+                set_folder(folder)
 
         retry.configure(command=check)
         check()

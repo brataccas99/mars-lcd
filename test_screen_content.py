@@ -1,15 +1,16 @@
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 import av
 from PIL import Image
 
-from hardware_sensors import CPUReading, cpu_package_temperature, read_cpu_temperature
+from hardware_sensors import CPUReading, cpu_package_temperature, read_cpu_log, read_cpu_temperature
 from screen_content import (
     DisplaySettings, background_image, card_grid, dashboard_boxes, dashboard_image, fit_image,
     move_card, orient, orient_box, scene_size,
@@ -105,6 +106,22 @@ class SensorTests(unittest.TestCase):
         with patch("hardware_sensors.HTTPConnection") as connect:
             connect.return_value.request.side_effect = ConnectionRefusedError()
             self.assertEqual(read_cpu_temperature(), CPUReading(None, "Sensor server offline"))
+
+    def test_reads_the_last_complete_cpu_csv_sample_and_rejects_stale_logs(self):
+        with TemporaryDirectory() as directory:
+            log = Path(directory) / "LibreHardwareMonitorLog-2026-12-21.csv"
+            log.write_text(
+                ',/intelcpu/0/temperature/0,/gpu-nvidia/0/temperature/0\n'
+                'Time,"CPU Package","GPU Core"\n'
+                '12/21/2026 15:00:00,58,87\n'
+                '12/21/2026 15:00:02,63.5,91\n'
+                '12/21/2026 15:00:04,64',
+                encoding="utf-8",
+            )
+            self.assertEqual(read_cpu_log(directory), CPUReading(63.5, "CPU package"))
+            old = time() - 60
+            os.utime(log, (old, old))
+            self.assertEqual(read_cpu_log(directory), CPUReading(None, "Sensor log is stale"))
 
 
 class VideoTests(unittest.TestCase):

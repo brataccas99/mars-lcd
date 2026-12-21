@@ -50,6 +50,7 @@ class DisplaySettings:
     loop: bool = True
     target: str = "usb"
     keep_running_on_close: bool = True
+    cpu_log_folder: str = ""
     heading: str = ""
     columns: int = 0
     card_size: str = "Fill screen"
@@ -70,7 +71,7 @@ class DisplaySettings:
             return settings
         if not isinstance(data, dict):
             return settings
-        for field in ("wallpaper", "image", "video", "target"):
+        for field in ("wallpaper", "image", "video", "target", "cpu_log_folder"):
             if isinstance(data.get(field), str):
                 setattr(settings, field, data[field])
         if isinstance(data.get("heading"), str):
@@ -182,11 +183,11 @@ class SystemReadings:
         up = max(0, stats.bytes_sent - old.bytes_sent) / seconds
         return Reading(rate_label(down), f"↓ download   ↑ {rate_label(up)}")
 
-    def sample(self, *, cpu_temperature=False):
+    def sample(self, *, cpu_temperature=False, cpu_log_folder=""):
         memory = psutil.virtual_memory()
         disk = psutil.disk_usage(self.drive)
         gpu, gpu_temp = self.graphics()
-        cpu_temp = read_cpu_temperature() if cpu_temperature else None
+        cpu_temp = read_cpu_temperature(cpu_log_folder) if cpu_temperature else None
         uptime_minutes = max(0, int((time() - psutil.boot_time()) / 60))
         days, hours = divmod(uptime_minutes // 60, 24)
         uptime = f"{days}d {hours}h" if days else f"{hours}h {uptime_minutes % 60:02d}m"
@@ -205,9 +206,10 @@ class SystemReadings:
 
 
 class MetricsSampler:
-    def __init__(self, *, cpu_temperature=False):
+    def __init__(self, *, cpu_temperature=False, cpu_log_folder=""):
         self.latest = {}
         self.cpu_temperature = cpu_temperature
+        self.cpu_log_folder = cpu_log_folder
         self._stop = Event()
         self._thread = Thread(target=self._sample, name="System metrics", daemon=True)
         self._thread.start()
@@ -216,7 +218,7 @@ class MetricsSampler:
         reader = SystemReadings()
         while not self._stop.is_set():
             try:
-                self.latest = reader.sample(cpu_temperature=self.cpu_temperature)
+                self.latest = reader.sample(cpu_temperature=self.cpu_temperature, cpu_log_folder=self.cpu_log_folder)
             except (OSError, psutil.Error):
                 logging.warning("Windows metrics are temporarily unavailable")
             self._stop.wait(2)
