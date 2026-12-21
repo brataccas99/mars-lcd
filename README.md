@@ -50,6 +50,8 @@ On December 21, 2026, the installed vendor app (`1.0.0.47`) repeatedly logged `L
 
 Mars LCD reads CPU and memory usage through Windows every two seconds and sends the current frame to the panel twice per second. During a December 21 retest, the panel showed Welcome while holding one frame, and the next frame transfer timed out. The repeated-frame test sent 80 frames successfully in 40 seconds, and the color bars were visible during the run. The user reported a lit backlight with no image after the vendor app restarted. A standalone dashboard test sent 28 frames while the panel showed only its backlight or Welcome. A follow-up test used one USB session to show color bars, switch to the dashboard, and switch back to the bars. All three images were confirmed visually and all 60 frame transfers completed without a USB error. The reason for the intermittent dashboard start remains open.
 
+Later on December 21, the owner confirmed that the packaged dashboard stayed visible during normal use and reported frequent dropouts with the vendor app. At that check the replacement had been running for about 26 minutes with zero logged USB errors or reconnects.
+
 In continuous mode the controller checks panel status and reopens the USB interfaces after an I/O error, a lost link, or a disabled panel output. It also reopens the display and redraws after a Windows sleep interval. Prolonged visual stability and recovery after a real sleep/wake cycle remain to be verified.
 
 Run the frame encoding, static refresh, dashboard warmup, EDID parsing, USB reconnect, and simulated Windows resume tests with `.\.venv\Scripts\python.exe -m unittest -v` from PowerShell in this directory.
