@@ -1,10 +1,12 @@
 # Mars LCD
 
-Mars LCD is an independent Windows project for embedded PC case displays. The goal is to support panels across brands and controller families. The current build is verified on one **360 × 960 MS912C USB display** sold by Mars Gaming. It can show a PC dashboard, a static image, or a color and orientation test using the installed libusb-win32 driver and Windows HID support.
+Mars LCD is an independent Windows project for embedded PC case displays. Its desktop controls show a live preview and can send a dashboard, an image, or a looping video to the selected display. It can also use case screens that Windows recognizes as desktop monitors. The verified direct USB profile is the **360 × 960 MS912C** display sold by Mars Gaming.
 
 ## Compatibility
 
-The initial test unit reported USB `345F:9132`, an `MS912C` chip, and panel port `6`. Its EDID reports a 360 × 960 active image, 472 × 996 total pixels, and a 28.20 MHz pixel clock. The local vendor SDK log confirms mode `0xA0` for this unit. The USB ID is shared by other display sizes and chip revisions. Use the software only with a 360 × 960 panel that matches the `probe` result. The retail case model is still unconfirmed. Keep the vendor driver installed and exit the **MARS GAMING** app from the Windows system tray before sending frames.
+For HDMI, DisplayPort, or another screen that appears in Windows Display Settings, extend the desktop to that display and choose it in **Output**. Mars LCD opens a borderless window on that monitor. Use **Disconnect display** or Escape to close the output window.
+
+For direct USB, the initial test unit reported USB `345F:9132`, an `MS912C` chip, and panel port `6`. Its EDID reports a 360 × 960 active image, 472 × 996 total pixels, and a 28.20 MHz pixel clock. The local vendor SDK log confirms mode `0xA0` for this unit. The USB ID is shared by other display sizes and chip revisions. Use direct USB output with a 360 × 960 panel that matches the `probe` result. The retail case model is still unconfirmed. Keep the vendor driver installed and exit the **MARS GAMING** app from the Windows system tray before sending frames.
 
 ## Run on Windows
 
@@ -14,9 +16,18 @@ Use 64-bit Python 3.11 or newer. Run the setup commands from PowerShell in this 
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe mars_lcd.py probe
+.\.venv\Scripts\pythonw.exe windows_launcher.py
 ```
 
-After exiting the Mars Gaming app, run the 15-second color test.
+Choose a source in the desktop controls.
+
+- **Dashboard** shows your choice of CPU load, memory, NVIDIA GPU load and temperature, system drive usage, network throughput, clock, and uptime. Choose a preset, a custom color, or an image wallpaper. Open **Customize** for an optional heading, columns, card size, spacing, text size, card order, wider cards, and accent color. By default the heading is blank and the cards fill the screen.
+- **Image** opens local photos and graphics. **Fill** crops the edges to cover the screen. **Fit** keeps the whole image visible.
+- **Video** opens local videos and animated GIFs. Use Play/Pause, Restart, the timeline, and Loop. Playback is silent. The direct USB output is limited to 8 frames per second to leave room for the panel's frame transfer.
+
+Rotation applies to every source. Mars LCD saves your selection locally in `%LOCALAPPDATA%\MarsLCD\settings.json`. Closing the controls leaves the display running. Reopen the controls from the tray or by launching Mars LCD again. Use **Exit Mars LCD** in its tray menu to stop it.
+
+For a direct USB diagnostic from PowerShell, exit both desktop controllers and run the 15-second color test.
 
 ```powershell
 .\.venv\Scripts\python.exe mars_lcd.py test
@@ -40,9 +51,9 @@ Build the 64-bit Windows executable from PowerShell in this directory.
 .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --onefile --windowed --name MarsLCD --specpath build windows_launcher.py
 ```
 
-Run `dist\MarsLCD.exe` to show the dashboard after a 12-second color-bar warmup. The executable bundles Python and its dependencies and uses the installed display driver. Logs are written to `%LOCALAPPDATA%\MarsLCD\mars-lcd.log`.
+Run `dist\MarsLCD.exe` to open the desktop controls. The verified USB panel uses a 12-second color-bar warmup before showing your content. The executable bundles Python and its dependencies and uses the installed USB display driver for direct USB output. Logs are written to `%LOCALAPPDATA%\MarsLCD\mars-lcd.log`.
 
-For startup, copy the executable to a stable location and put a shortcut to it in your Windows Startup folder (`shell:startup`). If the vendor app starts too, Mars LCD waits for it to exit before sending frames. For an unattended start, turn off the vendor app's automatic launch. On the test PC, the vendor's sign-in task is named `MARS GAMINGPowerBoot`. To switch back, disable the Mars LCD startup entry and end `MarsLCD.exe` from Task Manager before opening the vendor app. [Microsoft's Startup folder instructions](https://support.microsoft.com/en-us/windows/configure-startup-applications-in-windows-115a420a-0bff-4a6f-90e0-1934c844e473)
+For startup, copy the executable to a stable location and put a shortcut to it in your Windows Startup folder (`shell:startup`). Add `--background` to the shortcut target to start in the tray. If the vendor app starts too, Mars LCD waits for it to exit before sending USB frames. For an unattended start, turn off the vendor app's automatic launch. On the test PC, the vendor's sign-in task is named `MARS GAMINGPowerBoot`. To switch back, disable the Mars LCD startup entry and exit Mars LCD from the tray before opening the vendor app. [Microsoft's Startup folder instructions](https://support.microsoft.com/en-us/windows/configure-startup-applications-in-windows-115a420a-0bff-4a6f-90e0-1934c844e473)
 
 ## Reliability investigation
 
@@ -54,7 +65,9 @@ Later on December 21, the owner confirmed that the packaged dashboard stayed vis
 
 In continuous mode the controller checks panel status and reopens the USB interfaces after an I/O error, a lost link, or a disabled panel output. It also reopens the display and redraws after a Windows sleep interval. Prolonged visual stability and recovery after a real sleep/wake cycle remain to be verified.
 
-Run the frame encoding, static refresh, dashboard warmup, EDID parsing, USB reconnect, and simulated Windows resume tests with `.\.venv\Scripts\python.exe -m unittest -v` from PowerShell in this directory.
+The desktop version successfully sent 77 frames to the verified USB panel, including 29 distinct decoded positions from a local MP4, in a controlled hardware test. The packaged dashboard resumed after the test, and the owner confirmed that it worked. Windows monitor enumeration and window placement were also checked on the primary and portrait desktop monitors.
+
+Run the controller, saved settings, image rendering, and video playback tests with `.\.venv\Scripts\python.exe -m unittest -v` from PowerShell in this directory.
 
 ## References
 

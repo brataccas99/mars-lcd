@@ -75,6 +75,29 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(display.show.call_count, 3)
         self.assertTrue(all(call.args == (b"same frame",) for call in display.show.call_args_list))
 
+    def test_live_video_is_sent_between_the_regular_status_polls(self):
+        display = Mock()
+        frames = [b"first", b"second", b"third"]
+        render = Mock(side_effect=[mars_lcd.LiveFrame(packet, 0.125) for packet in frames])
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with (
+            patch.object(mars_lcd, "ensure_vendor_closed"),
+            patch.object(mars_lcd, "Display", return_value=display),
+            patch.object(mars_lcd, "WindowsSuspendClock") as clock,
+            patch.object(mars_lcd, "monotonic", side_effect=lambda: elapsed),
+            patch.object(mars_lcd, "sleep", side_effect=advance),
+        ):
+            clock.return_value.milliseconds.return_value = 0
+            mars_lcd.stream(Mock(), render, seconds=0.3)
+
+        self.assertEqual([call.args[0] for call in display.show.call_args_list], frames)
+        display.check_output.assert_not_called()
+
     def test_dashboard_warmup_keeps_the_same_display_connection(self):
         display, render = Mock(), Mock(return_value=b"dashboard")
         elapsed = 0.0

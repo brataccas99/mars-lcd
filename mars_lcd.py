@@ -3,6 +3,7 @@
 import argparse
 import ctypes
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from functools import partial
 import logging
 from pathlib import Path
@@ -155,13 +156,29 @@ def controller_session():
         kernel.CloseHandle(handle)
 
 
-def stream(video, render, *, seconds, warmup_seconds=0):
+@dataclass(frozen=True)
+class LiveFrame:
+    packet: bytes
+    interval: float = FRAME_INTERVAL
+
+
+def send_frame(display, frame):
+    if isinstance(frame, LiveFrame):
+        display.show(frame.packet)
+        return frame.interval
+    display.show(frame)
+    return FRAME_INTERVAL
+
+
+def stream(video, render, *, seconds, warmup_seconds=0, stop=None, notify=None):
     deadline = None if seconds is None else monotonic() + seconds
     frames_sent = 0
     suspend_clock = WindowsSuspendClock()
     warmup_frame = diagnostic_frame() if warmup_seconds else None
     waiting_for_vendor = False
-    while deadline is None or monotonic() < deadline:
+    wait = stop.wait if stop is not None else sleep
+    notify = notify if notify is not None else lambda _: None
+    while (stop is None or not stop.is_set()) and (deadline is None or monotonic() < deadline):
         try:
             ensure_vendor_closed()
             waiting_for_vendor = False
@@ -169,47 +186,55 @@ def stream(video, render, *, seconds, warmup_seconds=0):
                 suspend_at_open = suspend_clock.milliseconds()
                 display = Display(resources, video)
                 frame = render() if warmup_frame is None else warmup_frame
-                display.show(frame)
+                interval = send_frame(display, frame)
                 frames_sent += 1
                 LOG.info("First frame sent to the 360x960 display")
+                notify("USB connected · Showing test bars" if warmup_frame is not None else "USB display connected")
                 now = monotonic()
                 warmup_until = now + warmup_seconds
                 warming_up = warmup_frame is not None
-                next_frame = now + FRAME_INTERVAL
+                next_frame = now + interval
                 next_poll = now + POLL_INTERVAL
                 while deadline is None or monotonic() < deadline:
                     wake_at = next_frame if deadline is None else min(next_frame, deadline)
-                    sleep(max(0, wake_at - monotonic()))
+                    if wait(max(0, wake_at - monotonic())):
+                        break
                     now = monotonic()
                     if deadline is not None and now >= deadline:
                         break
                     if suspend_clock.milliseconds() - suspend_at_open >= RESUME_THRESHOLD_MS:
                         LOG.info("Windows resumed from sleep. Reopening the display")
                         break
+                    live = isinstance(frame, LiveFrame)
                     if now >= next_poll:
                         display.check_output()
                         next_poll = now + POLL_INTERVAL
-                        if now >= warmup_until:
+                        if now >= warmup_until and not live:
                             frame = render()
                             if warming_up:
                                 LOG.info("Warmup complete. Switching from color bars to the dashboard")
+                                notify("USB display connected")
                                 warming_up = False
+                    if live:
+                        frame = render()
                     # The panel can return to Welcome while an unchanged image is idle.
-                    display.show(frame)
+                    interval = send_frame(display, frame)
                     frames_sent += 1
-                    next_frame = now + FRAME_INTERVAL
+                    next_frame = now + interval
         except VendorAppRunning as error:
             if deadline is not None:
                 raise
             if not waiting_for_vendor:
                 LOG.warning("%s", error)
+                notify("Waiting for Mars Gaming to exit")
             waiting_for_vendor = True
-            sleep(VENDOR_RETRY_INTERVAL)
+            wait(VENDOR_RETRY_INTERVAL)
         except OSError as error:
             if deadline is not None:
                 raise
             LOG.warning("%s. Retrying in %.0f seconds", error, POLL_INTERVAL)
-            sleep(POLL_INTERVAL)
+            notify(f"USB retry · {error}")
+            wait(POLL_INTERVAL)
     LOG.info("Run finished after sending %d frame(s)", frames_sent)
 
 
