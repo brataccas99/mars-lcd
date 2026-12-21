@@ -132,21 +132,24 @@ def ensure_vendor_closed():
         raise UnsupportedDisplay("Exit MARS GAMING from the Windows system tray before sending frames")
 
 
-def stream(video, render, *, seconds):
+def stream(video, render, *, seconds, warmup_seconds=0):
     deadline = None if seconds is None else monotonic() + seconds
     frames_sent = 0
     suspend_clock = WindowsSuspendClock()
+    warmup_frame = diagnostic_frame() if warmup_seconds else None
     while deadline is None or monotonic() < deadline:
         try:
             ensure_vendor_closed()
             with ExitStack() as resources:
                 suspend_at_open = suspend_clock.milliseconds()
                 display = Display(resources, video)
-                frame = render()
+                frame = render() if warmup_frame is None else warmup_frame
                 display.show(frame)
                 frames_sent += 1
                 LOG.info("First frame sent to the 360x960 display")
                 now = monotonic()
+                warmup_until = now + warmup_seconds
+                warming_up = warmup_frame is not None
                 next_frame = now + FRAME_INTERVAL
                 next_poll = now + POLL_INTERVAL
                 while deadline is None or monotonic() < deadline:
@@ -160,8 +163,12 @@ def stream(video, render, *, seconds):
                         break
                     if now >= next_poll:
                         display.check_output()
-                        frame = render()
                         next_poll = now + POLL_INTERVAL
+                        if now >= warmup_until:
+                            frame = render()
+                            if warming_up:
+                                LOG.info("Warmup complete. Switching from color bars to the dashboard")
+                                warming_up = False
                     # The panel can return to Welcome while an unchanged image is idle.
                     display.show(frame)
                     frames_sent += 1
@@ -192,6 +199,8 @@ def main(argv=None):
     image.add_argument("--seconds", type=positive_seconds)
     metrics = commands.add_parser("dashboard", help="show CPU and physical memory usage")
     metrics.add_argument("--seconds", type=positive_seconds)
+    metrics.add_argument("--warmup-seconds", type=positive_seconds, default=0,
+                         help="show color bars for this long before starting the dashboard")
     args = parser.parse_args(argv)
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 
@@ -209,7 +218,7 @@ def main(argv=None):
             else:
                 frame = diagnostic_frame() if args.command == "test" else load_image(args.path)
                 render = lambda: frame
-            stream(UsbVideo(), render, seconds=args.seconds)
+            stream(UsbVideo(), render, seconds=args.seconds, warmup_seconds=getattr(args, "warmup_seconds", 0))
     except KeyboardInterrupt:
         return 130
     except (OSError, UnsupportedDisplay, subprocess.CalledProcessError) as error:

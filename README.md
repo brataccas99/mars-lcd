@@ -29,15 +29,17 @@ After exiting the Mars Gaming app, run the 15-second color test.
 .\.venv\Scripts\python.exe mars_lcd.py image .\picture.png
 ```
 
+If the dashboard opens to a blank panel or Welcome screen, `dashboard --warmup-seconds 12` shows the color bars first and switches to the dashboard over the same USB connection. This is the sequence that displayed both images on the test unit.
+
 ## Reliability investigation
 
-On December 21, 2026, the installed vendor app (`1.0.0.47`) repeatedly logged `List<T>.Add` index errors in `CpuIDData.GetInfo`, collection-modified exceptions in `DisplayInfo.SetValue`, and a null reference in `GetGPUData` during default theme loading. The vendor SDK also logged USB I/O failures and device recovery attempts on earlier dates. On December 13 at 08:20:15 local time, Windows recorded a wake, followed by a USB error at 08:20:24 and the SDK removing the display at 08:20:25. The cause of the flicker in the dashboard test remains open.
+On December 21, 2026, the installed vendor app (`1.0.0.47`) repeatedly logged `List<T>.Add` index errors in `CpuIDData.GetInfo`, collection-modified exceptions in `DisplayInfo.SetValue`, and a null reference in `GetGPUData` during default theme loading. While the panel was dark with the vendor app running, a read-only probe reported an active link and disabled screen output. The vendor SDK also logged USB I/O failures and device recovery attempts on earlier dates. On December 13 at 08:20:15 local time, Windows recorded a wake, followed by a USB error at 08:20:24 and the SDK removing the display at 08:20:25. The cause of the flicker in the dashboard test remains open.
 
 Mars LCD reads CPU and memory usage through Windows every two seconds and sends the current frame to the panel twice per second. During a December 21 retest, the panel showed Welcome while holding one frame, and the next frame transfer timed out. The repeated-frame test sent 80 frames successfully in 40 seconds, and the color bars were visible during the run. The user reported a lit backlight with no image after the vendor app restarted. A standalone dashboard test sent 28 frames while the panel showed only its backlight or Welcome. A follow-up test used one USB session to show color bars, switch to the dashboard, and switch back to the bars. All three images were confirmed visually and all 60 frame transfers completed without a USB error. The reason for the intermittent dashboard start remains open.
 
 In continuous mode the controller checks panel status and reopens the USB interfaces after an I/O error, a lost link, or a disabled panel output. It also reopens the display and redraws after a Windows sleep interval. Prolonged visual stability and recovery after a real sleep/wake cycle remain to be verified.
 
-Run the frame encoding, static refresh, EDID parsing, USB reconnect, and simulated Windows resume tests with `.\.venv\Scripts\python.exe -m unittest -v` from PowerShell in this directory.
+Run the frame encoding, static refresh, dashboard warmup, EDID parsing, USB reconnect, and simulated Windows resume tests with `.\.venv\Scripts\python.exe -m unittest -v` from PowerShell in this directory.
 
 ## References
 

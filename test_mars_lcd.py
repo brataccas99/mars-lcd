@@ -56,6 +56,29 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(display.show.call_count, 3)
         self.assertTrue(all(call.args == (b"same frame",) for call in display.show.call_args_list))
 
+    def test_dashboard_warmup_keeps_the_same_display_connection(self):
+        display, render = Mock(), Mock(return_value=b"dashboard")
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with (
+            patch.object(mars_lcd, "ensure_vendor_closed"),
+            patch.object(mars_lcd, "Display", return_value=display) as open_display,
+            patch.object(mars_lcd, "diagnostic_frame", return_value=b"bars"),
+            patch.object(mars_lcd, "WindowsSuspendClock") as clock,
+            patch.object(mars_lcd, "monotonic", side_effect=lambda: elapsed),
+            patch.object(mars_lcd, "sleep", side_effect=advance),
+        ):
+            clock.return_value.milliseconds.return_value = 0
+            mars_lcd.stream(Mock(), render, seconds=2.1, warmup_seconds=2)
+
+        open_display.assert_called_once()
+        render.assert_called_once()
+        self.assertEqual([call.args[0] for call in display.show.call_args_list], [b"bars"] * 4 + [b"dashboard"])
+
     def test_windows_resume_reopens_and_redraws_with_no_usb_error(self):
         original, after_resume = Mock(), Mock()
         render = Mock(return_value=b"same frame")
