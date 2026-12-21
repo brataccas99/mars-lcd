@@ -42,7 +42,7 @@ Build the 64-bit Windows executable from PowerShell in this directory.
 
 Run `dist\MarsLCD.exe` to show the dashboard after a 12-second color-bar warmup. The executable bundles Python and its dependencies and uses the installed display driver. Logs are written to `%LOCALAPPDATA%\MarsLCD\mars-lcd.log`.
 
-For startup, move or copy the executable to a stable location and put a shortcut to it in your Windows Startup folder (`shell:startup`). Disable the vendor app's automatic launch so the replacement can open the panel at sign-in. On the test PC, the vendor's sign-in task is named `MARS GAMINGPowerBoot`. To switch back, disable the Mars LCD startup entry, end `MarsLCD.exe` from Task Manager, and enable the vendor's startup setting. [Microsoft's Startup folder instructions](https://support.microsoft.com/en-us/windows/configure-startup-applications-in-windows-115a420a-0bff-4a6f-90e0-1934c844e473)
+For startup, copy the executable to a stable location and put a shortcut to it in your Windows Startup folder (`shell:startup`). If the vendor app starts too, Mars LCD waits for it to exit before sending frames. For an unattended start, turn off the vendor app's automatic launch. On the test PC, the vendor's sign-in task is named `MARS GAMINGPowerBoot`. To switch back, disable the Mars LCD startup entry and end `MarsLCD.exe` from Task Manager before opening the vendor app. [Microsoft's Startup folder instructions](https://support.microsoft.com/en-us/windows/configure-startup-applications-in-windows-115a420a-0bff-4a6f-90e0-1934c844e473)
 
 ## Reliability investigation
 

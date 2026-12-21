@@ -23,6 +23,7 @@ SECONDARY = "#a5bacd"
 ACCENT = "#55d8bb"
 FRAME_INTERVAL = 0.5
 POLL_INTERVAL = 2.0
+VENDOR_RETRY_INTERVAL = 5.0
 RESUME_THRESHOLD_MS = 500
 
 
@@ -84,6 +85,10 @@ class WindowsSuspendClock:
         return self.api.GetTickCount64() - awake.value // 10_000
 
 
+class VendorAppRunning(OSError):
+    pass
+
+
 def diagnostic_frame():
     image = Image.new("RGB", SIZE, BACKGROUND)
     draw = ImageDraw.Draw(image)
@@ -129,7 +134,7 @@ def ensure_vendor_closed():
         capture_output=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW,
     )
     if any(line.lower().startswith(b'"mars gaming.exe",') for line in result.stdout.splitlines()):
-        raise UnsupportedDisplay("Exit MARS GAMING from the Windows system tray before sending frames")
+        raise VendorAppRunning("Waiting for MARS GAMING to exit. You can close it from the Windows system tray")
 
 
 @contextmanager
@@ -155,9 +160,11 @@ def stream(video, render, *, seconds, warmup_seconds=0):
     frames_sent = 0
     suspend_clock = WindowsSuspendClock()
     warmup_frame = diagnostic_frame() if warmup_seconds else None
+    waiting_for_vendor = False
     while deadline is None or monotonic() < deadline:
         try:
             ensure_vendor_closed()
+            waiting_for_vendor = False
             with ExitStack() as resources:
                 suspend_at_open = suspend_clock.milliseconds()
                 display = Display(resources, video)
@@ -191,6 +198,13 @@ def stream(video, render, *, seconds, warmup_seconds=0):
                     display.show(frame)
                     frames_sent += 1
                     next_frame = now + FRAME_INTERVAL
+        except VendorAppRunning as error:
+            if deadline is not None:
+                raise
+            if not waiting_for_vendor:
+                LOG.warning("%s", error)
+            waiting_for_vendor = True
+            sleep(VENDOR_RETRY_INTERVAL)
         except OSError as error:
             if deadline is not None:
                 raise

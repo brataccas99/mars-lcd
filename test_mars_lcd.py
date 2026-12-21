@@ -34,6 +34,25 @@ class DisplayTests(unittest.TestCase):
         reconnected.show.assert_called_once_with(b"same frame")
         self.assertIn("Retrying", logs.output[0])
 
+    def test_continuous_mode_waits_for_the_vendor_app_to_exit(self):
+        display, video = Mock(), Mock()
+        verify_vendor = Mock(side_effect=[mars_lcd.VendorAppRunning("Vendor is running"), None])
+
+        with (
+            patch.object(mars_lcd, "ensure_vendor_closed", verify_vendor),
+            patch.object(mars_lcd, "Display", return_value=display) as open_display,
+            patch.object(mars_lcd, "WindowsSuspendClock") as clock,
+            patch.object(mars_lcd, "sleep", side_effect=[None, KeyboardInterrupt]) as sleep,
+            self.assertLogs(mars_lcd.LOG, "WARNING"),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            clock.return_value.milliseconds.return_value = 0
+            mars_lcd.stream(video, lambda: b"dashboard", seconds=None)
+
+        self.assertEqual(sleep.call_args_list[0].args, (mars_lcd.VENDOR_RETRY_INTERVAL,))
+        open_display.assert_called_once()
+        display.show.assert_called_once_with(b"dashboard")
+
     def test_static_image_is_resent_before_the_next_render(self):
         display, render = Mock(), Mock(return_value=b"same frame")
         elapsed = 0.0
